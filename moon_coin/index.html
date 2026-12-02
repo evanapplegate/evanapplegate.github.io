@@ -313,6 +313,18 @@
     document.getElementById('btn-obverse').addEventListener('click', () => setView(0, -10, 122, 'btn-obverse'));
     document.getElementById('btn-reverse').addEventListener('click', () => setView(0, -10, -122, 'btn-reverse'));
     document.getElementById('btn-angle').addEventListener('click', () => setView(58, -36, 92, 'btn-angle'));
+
+    // review hook: ?cam=x,y,z&tgt=x,y,z (mm) aims the camera; ?solo=0..3 solos a coin
+    const qp = new URLSearchParams(location.search);
+    if (qp.has('cam')) {
+      const c = qp.get('cam').split(',').map(Number), t = (qp.get('tgt') || '0,0,0').split(',').map(Number);
+      controls.minDistance = 1;
+      camera.position.set(...c);
+      controls.target.set(...t);
+      controls.update();
+      requestRender();
+    }
+    if (qp.has('solo')) document.querySelector(`.cell-label[data-idx="${qp.get('solo')}"]`)?.click();
     document.getElementById('btn-spin').addEventListener('click', (e) => {
       autoSpin = !autoSpin;
       e.target.textContent = `Spin: ${autoSpin ? 'On' : 'Off'}`;
