@@ -89,9 +89,9 @@
   <div id="toolbar">
     <div class="title">4× LINKED BRASS</div>
     <div class="sep"></div>
-    <button id="btn-obverse" class="active">Obverse</button>
+    <button id="btn-obverse">Obverse</button>
     <button id="btn-reverse">Logo Side</button>
-    <button id="btn-angle">3/4 Edge</button>
+    <button id="btn-angle" class="active">3/4 Edge</button>
     <button id="btn-spin">Spin: Off</button>
     <div class="sep"></div>
     <span id="status">Loading…</span>
@@ -132,7 +132,7 @@
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
     const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 1000);
-    camera.position.set(0, -10, 122);
+    camera.position.set(58, -36, 92);   // default: 3/4 edge view
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
