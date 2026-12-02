@@ -242,8 +242,9 @@
     }));
 
     let loadedCount = 0;
-    const manP = fetch('web/manifest.json').then((r) => r.json());
-    const revP = Promise.all([loadTex('web/rev_n.webp'), loadTex('web/rev_t.webp')]);
+    const manP = fetch('web/manifest.json', { cache: 'no-cache' }).then((r) => r.json());
+    const asset = (f) => manP.then((m) => `web/${f}?v=${m.ver}`);
+    const revP = Promise.all([asset('rev_n.webp').then(loadTex), asset('rev_t.webp').then(loadTex)]);
     const edgeMat = manP.then((man) => new THREE.MeshStandardMaterial({
       ...BRASS, color: BRASS.color.clone().multiplyScalar(man.edge_tint) }));
 
@@ -251,8 +252,8 @@
       try {
         const man = await manP;
         const [geom, on, ot, [rn, rt], em] = await Promise.all([
-          loadMesh(`web/${slot.key}.bin`, man),
-          loadTex(`web/${slot.key}_obv_n.webp`), loadTex(`web/${slot.key}_obv_t.webp`), revP, edgeMat]);
+          asset(`${slot.key}.bin`).then((u) => loadMesh(u, man)),
+          asset(`${slot.key}_obv_n.webp`).then(loadTex), asset(`${slot.key}_obv_t.webp`).then(loadTex), revP, edgeMat]);
         const root = new THREE.Mesh(geom, [faceMat(on, ot), faceMat(rn, rt), em]);
         root.position.sub(geom.boundingBox.getCenter(new THREE.Vector3()));
 
