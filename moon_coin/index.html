@@ -116,7 +116,6 @@
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
     const canvas = document.getElementById('gl-canvas');
@@ -142,20 +141,67 @@
     controls.maxDistance = 260;
 
     // Real C360 satin milled brass (deeper warm olive-brass, NOT pale yellow gold)
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x9e8543),
-      metalness: 0.84,
-      roughness: 0.44,
-      vertexColors: true,
-      envMapIntensity: 0.55,
-    });
+    const BRASS = { color: new THREE.Color(0x9e8543), metalness: 0.84, roughness: 0.44, envMapIntensity: 0.55 };
 
     const variants = [
-      { file: 'moon_coin_v1_routed_gothic_wide.glb', el: 'cell-0', st: 'st-0' },
-      { file: 'moon_coin_v2_futura_bold.glb',        el: 'cell-1', st: 'st-1' },
-      { file: 'moon_coin_v3_courier_new_bold.glb',   el: 'cell-2', st: 'st-2' },
-      { file: 'moon_coin_v4_courier_new_regular.glb',el: 'cell-3', st: 'st-3' },
+      { key: 'v1', el: 'cell-0', st: 'st-0' },
+      { key: 'v2', el: 'cell-1', st: 'st-1' },
+      { key: 'v3', el: 'cell-2', st: 'st-2' },
+      { key: 'v4', el: 'cell-3', st: 'st-3' },
     ];
+
+    // ---- compact web assets (build_coin.py write_web): gzip'd quantised mesh + object-space normal/tint maps
+    let needsRender = true;
+    const requestRender = () => { needsRender = true; };
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const texLoader = new THREE.TextureLoader();
+    const loadTex = (url) => texLoader.loadAsync(url).then((t) => { t.anisotropy = maxAniso; return t; });
+
+    async function loadMesh(url, man) {
+      let buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
+      if (buf[0] === 0x1f && buf[1] === 0x8b) {           // not already undone by Content-Encoding
+        const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+        buf = new Uint8Array(await new Response(ds).arrayBuffer());
+      }
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const nv = dv.getUint32(4, true), n0 = dv.getUint32(8, true), n1 = dv.getUint32(12, true),
+            n2 = dv.getUint32(16, true), q = dv.getFloat32(20, true);
+      let o = 24;
+      const pos = new Float32Array(nv * 3);
+      for (let k = 0; k < 3; k++) {                         // delta-coded int16, byte planes
+        let acc = 0;
+        for (let i = 0; i < nv; i++) {
+          acc = (acc + (buf[o + i] | (buf[o + nv + i] << 8))) & 0xffff;
+          pos[i * 3 + k] = ((acc << 16) >> 16) * q;
+        }
+        o += 2 * nv;
+      }
+      const ni = (n0 + n1 + n2) * 3, idx = new Uint32Array(ni);
+      let acc = 0;
+      for (let i = 0; i < ni; i++) {                        // delta-coded int32, byte planes
+        acc = (acc + (buf[o + i] | (buf[o + ni + i] << 8) | (buf[o + 2 * ni + i] << 16) | (buf[o + 3 * ni + i] << 24))) | 0;
+        idx[i] = acc;
+      }
+      const uv = new Float32Array(nv * 2), t = man.texel, half = t / 2;
+      for (let i = 0; i < nv; i++) {                        // planar UVs onto the face textures
+        uv[i * 2] = (pos[i * 3] - man.x0 + half) / (man.w * t);
+        uv[i * 2 + 1] = (pos[i * 3 + 1] - man.y0 + half) / (man.h * t);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.addGroup(0, n0 * 3, 0);
+      g.addGroup(n0 * 3, n1 * 3, 1);
+      g.addGroup((n0 + n1) * 3, n2 * 3, 2);
+      g.computeVertexNormals();
+      g.computeBoundingBox();
+      return g;
+    }
+
+    const faceMat = (normalMap, map) => new THREE.MeshStandardMaterial({
+      ...BRASS, color: BRASS.color.clone(), map, normalMap, normalMapType: THREE.ObjectSpaceNormalMap,
+    });
 
     function makeCoinScene() {
       const s = new THREE.Scene();
@@ -195,25 +241,24 @@
       stEl: document.getElementById(v.st),
     }));
 
-    const loader = new GLTFLoader();
     let loadedCount = 0;
+    const manP = fetch('web/manifest.json').then((r) => r.json());
+    const revP = Promise.all([loadTex('web/rev_n.webp'), loadTex('web/rev_t.webp')]);
+    const edgeMat = manP.then((man) => new THREE.MeshStandardMaterial({
+      ...BRASS, color: BRASS.color.clone().multiplyScalar(man.edge_tint) }));
 
     slots.forEach(async (slot) => {
       try {
-        const gltf = await loader.loadAsync('./' + slot.file);
-        const root = gltf.scene;
-        root.traverse((obj) => {
-          if (obj.isMesh) {
-            if (!obj.geometry.attributes.normal) obj.geometry.computeVertexNormals();
-            obj.material = brassMat;
-          }
-        });
-        const box = new THREE.Box3().setFromObject(root);
-        const center = box.getCenter(new THREE.Vector3());
-        root.position.sub(center);
+        const man = await manP;
+        const [geom, on, ot, [rn, rt], em] = await Promise.all([
+          loadMesh(`web/${slot.key}.bin`, man),
+          loadTex(`web/${slot.key}_obv_n.webp`), loadTex(`web/${slot.key}_obv_t.webp`), revP, edgeMat]);
+        const root = new THREE.Mesh(geom, [faceMat(on, ot), faceMat(rn, rt), em]);
+        root.position.sub(geom.boundingBox.getCenter(new THREE.Vector3()));
 
         slot.root = root;
         slot.scene.add(root);
+        requestRender();
         loadedCount++;
         slot.stEl.textContent = 'Tap to solo';
         if (loadedCount === 4) {
@@ -232,6 +277,7 @@
         e.stopPropagation();
         const idx = parseInt(lbl.dataset.idx, 10);
         soloIdx = (soloIdx === idx) ? -1 : idx;
+        requestRender();
         gridEl.classList.toggle('single', soloIdx !== -1);
         slots.forEach((slot, i) => {
           slot.dom.classList.toggle('hidden', soloIdx !== -1 && soloIdx !== i);
@@ -248,6 +294,7 @@
       const tbH = toolbar.getBoundingClientRect().height;
       gridEl.style.top = tbH + 'px';
       renderer.setSize(window.innerWidth, window.innerHeight, false);
+      requestRender();
     }
     syncLayout();
     window.addEventListener('resize', syncLayout);
@@ -256,6 +303,7 @@
       camera.position.set(x, y, z);
       controls.target.set(0, 0, 0);
       controls.update();
+      requestRender();
       ['btn-obverse', 'btn-reverse', 'btn-angle'].forEach(id => {
         document.getElementById(id).classList.toggle('active', id === activeId);
       });
@@ -268,11 +316,15 @@
       autoSpin = !autoSpin;
       e.target.textContent = `Spin: ${autoSpin ? 'On' : 'Off'}`;
       e.target.classList.toggle('active', autoSpin);
+      requestRender();
     });
+    controls.addEventListener('change', requestRender);
 
     function animate() {
       requestAnimationFrame(animate);
-      controls.update();
+      controls.update();                                    // damping fires 'change' while settling
+      if (!needsRender && !autoSpin) return;                // idle: draw nothing
+      needsRender = false;
 
       const height = window.innerHeight;
       for (let i = 0; i < slots.length; i++) {
