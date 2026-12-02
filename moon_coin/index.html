@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Moon’s Haunted: 4× Linked Challenge Coin Viewer</title>
+  <style>
+    @font-face { font-family: "URW Classico"; src: url("fonts/URWClassico-Regular.otf") format("opentype"); font-weight: 400; font-display: swap; }
+    @font-face { font-family: "URW Classico"; src: url("fonts/URWClassico-Bold.otf") format("opentype"); font-weight: 700; font-display: swap; }
+    * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0 !important; }
+    html, body {
+      width: 100%; height: 100dvh; overflow: hidden;
+      background: #121419; color: #e8ecf2;
+      font-family: "URW Classico", Optima, Candara, sans-serif;
+      user-select: none; -webkit-user-select: none;
+      overscroll-behavior: none;
+    }
+    #gl-canvas {
+      position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+      touch-action: none;
+    }
+    #toolbar {
+      position: fixed; top: 0; left: 0; right: 0; min-height: 46px;
+      z-index: 10; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+      gap: 6px; padding: 6px 10px;
+      background: rgba(16, 19, 24, 0.95);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .title {
+      font-size: 11px; font-weight: 700; color: #c7a959;
+      letter-spacing: 0.04em; margin-right: 2px;
+    }
+    .sep { width: 1px; height: 16px; background: rgba(255,255,255,0.14); }
+    button {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #e8ecf2; font-family: inherit; letter-spacing: 0.02em;
+      padding: 6px 12px; font-size: 13px; cursor: pointer;
+      touch-action: manipulation;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: rgba(255, 255, 255, 0.16); }
+    button.active {
+      background: #a88a42; color: #101216;
+      border-color: #cbb068; font-weight: 700;
+    }
+    #status {
+      font-size: 11px; color: #9aa4b4;
+    }
+    #grid-overlay {
+      position: fixed; left: 0; right: 0; bottom: 0; top: 46px;
+      pointer-events: none; z-index: 5;
+      display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    }
+    #grid-overlay.single {
+      grid-template-columns: 1fr; grid-template-rows: 1fr;
+    }
+    .cell {
+      position: relative;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .cell.hidden { display: none; }
+    .cell-label {
+      position: absolute; bottom: 10px; left: 10px;
+      pointer-events: auto; cursor: pointer;
+      background: rgba(16, 19, 24, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 5px 9px;
+      font-size: 13px; font-weight: 700; color: #e8ecf2;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      max-width: calc(100% - 20px);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .cell-label:hover { border-color: #c7a959; }
+    .cell-label span {
+      font-weight: 400; color: #9aa4b4; margin-left: 5px; font-size: 10px;
+    }
+    @media (max-width: 640px) {
+      .title, .sep, #status { display: none; }
+      button { padding: 7px 9px; font-size: 12px; }
+      .cell-label { font-size: 11px; padding: 4px 7px; bottom: 6px; left: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+
+  <div id="toolbar">
+    <div class="title">4× LINKED BRASS</div>
+    <div class="sep"></div>
+    <button id="btn-obverse" class="active">Obverse</button>
+    <button id="btn-reverse">Logo Side</button>
+    <button id="btn-angle">3/4 Edge</button>
+    <button id="btn-spin">Spin: Off</button>
+    <div class="sep"></div>
+    <span id="status">Loading…</span>
+  </div>
+
+  <div id="grid-overlay">
+    <div class="cell" id="cell-0"><div class="cell-label" data-idx="0">v1: Routed Gothic Wide <span id="st-0">Loading…</span></div></div>
+    <div class="cell" id="cell-1"><div class="cell-label" data-idx="1">v2: Futura Bold <span id="st-1">Loading…</span></div></div>
+    <div class="cell" id="cell-2"><div class="cell-label" data-idx="2">v3: Courier New Bold <span id="st-2">Loading…</span></div></div>
+    <div class="cell" id="cell-3"><div class="cell-label" data-idx="3">v4: Courier New Regular <span id="st-3">Loading…</span></div></div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const canvas = document.getElementById('gl-canvas');
+    const toolbar = document.getElementById('toolbar');
+    const gridEl = document.getElementById('grid-overlay');
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.88;
+    renderer.setScissorTest(true);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 1000);
+    camera.position.set(0, -10, 122);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 35;
+    controls.maxDistance = 260;
+
+    // Real C360 satin milled brass (deeper warm olive-brass, NOT pale yellow gold)
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(0x9e8543),
+      metalness: 0.84,
+      roughness: 0.44,
+      vertexColors: true,
+      envMapIntensity: 0.55,
+    });
+
+    const variants = [
+      { file: 'moon_coin_v1_routed_gothic_wide.glb', el: 'cell-0', st: 'st-0' },
+      { file: 'moon_coin_v2_futura_bold.glb',        el: 'cell-1', st: 'st-1' },
+      { file: 'moon_coin_v3_courier_new_bold.glb',   el: 'cell-2', st: 'st-2' },
+      { file: 'moon_coin_v4_courier_new_regular.glb',el: 'cell-3', st: 'st-3' },
+    ];
+
+    function makeCoinScene() {
+      const s = new THREE.Scene();
+      s.background = new THREE.Color(0x121419);
+      s.environment = envTex;
+
+      // Low-angle raking key light to carve deep crisp crater shadows like lunar photography
+      const key = new THREE.DirectionalLight(0xfff1d6, 2.2);
+      key.position.set(-72, 34, 38);
+      s.add(key);
+
+      const fill = new THREE.DirectionalLight(0x9eb8dc, 0.55);
+      fill.position.set(70, -25, 42);
+      s.add(fill);
+
+      const rim = new THREE.DirectionalLight(0xffe6b8, 0.95);
+      rim.position.set(10, 75, -35);
+      s.add(rim);
+
+      // Raking key & cool fill for Side 1 (Logo side, -Z face)
+      const backKey = new THREE.DirectionalLight(0xfff1d6, 2.1);
+      backKey.position.set(62, 42, -45);
+      s.add(backKey);
+
+      const backFill = new THREE.DirectionalLight(0x9eb8dc, 0.55);
+      backFill.position.set(-65, -30, -42);
+      s.add(backFill);
+
+      return s;
+    }
+
+    const slots = variants.map(v => ({
+      ...v,
+      scene: makeCoinScene(),
+      root: null,
+      dom: document.getElementById(v.el),
+      stEl: document.getElementById(v.st),
+    }));
+
+    const loader = new GLTFLoader();
+    let loadedCount = 0;
+
+    slots.forEach(async (slot) => {
+      try {
+        const gltf = await loader.loadAsync('./' + slot.file);
+        const root = gltf.scene;
+        root.traverse((obj) => {
+          if (obj.isMesh) {
+            if (!obj.geometry.attributes.normal) obj.geometry.computeVertexNormals();
+            obj.material = brassMat;
+          }
+        });
+        const box = new THREE.Box3().setFromObject(root);
+        const center = box.getCenter(new THREE.Vector3());
+        root.position.sub(center);
+
+        slot.root = root;
+        slot.scene.add(root);
+        loadedCount++;
+        slot.stEl.textContent = 'Tap to solo';
+        if (loadedCount === 4) {
+          document.getElementById('status').textContent = 'All 4 synced • Tap label to solo';
+        }
+      } catch (err) {
+        slot.stEl.textContent = 'Error';
+        console.error(slot.file, err);
+      }
+    });
+
+    // Tap any quadrant label to solo/un-solo (super handy on mobile!)
+    let soloIdx = -1;
+    document.querySelectorAll('.cell-label').forEach((lbl) => {
+      lbl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = parseInt(lbl.dataset.idx, 10);
+        soloIdx = (soloIdx === idx) ? -1 : idx;
+        gridEl.classList.toggle('single', soloIdx !== -1);
+        slots.forEach((slot, i) => {
+          slot.dom.classList.toggle('hidden', soloIdx !== -1 && soloIdx !== i);
+          if (slot.root) {
+            slot.stEl.textContent = (soloIdx === i) ? 'Tap for 4×' : 'Tap to solo';
+          }
+        });
+      });
+    });
+
+    let autoSpin = false;
+
+    function syncLayout() {
+      const tbH = toolbar.getBoundingClientRect().height;
+      gridEl.style.top = tbH + 'px';
+      renderer.setSize(window.innerWidth, window.innerHeight, false);
+    }
+    syncLayout();
+    window.addEventListener('resize', syncLayout);
+
+    function setView(x, y, z, activeId) {
+      camera.position.set(x, y, z);
+      controls.target.set(0, 0, 0);
+      controls.update();
+      ['btn-obverse', 'btn-reverse', 'btn-angle'].forEach(id => {
+        document.getElementById(id).classList.toggle('active', id === activeId);
+      });
+    }
+
+    document.getElementById('btn-obverse').addEventListener('click', () => setView(0, -10, 122, 'btn-obverse'));
+    document.getElementById('btn-reverse').addEventListener('click', () => setView(0, -10, -122, 'btn-reverse'));
+    document.getElementById('btn-angle').addEventListener('click', () => setView(58, -36, 92, 'btn-angle'));
+    document.getElementById('btn-spin').addEventListener('click', (e) => {
+      autoSpin = !autoSpin;
+      e.target.textContent = `Spin: ${autoSpin ? 'On' : 'Off'}`;
+      e.target.classList.toggle('active', autoSpin);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+
+      const height = window.innerHeight;
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i];
+        if (autoSpin && slot.root) {
+          slot.root.rotation.y += 0.006;
+        }
+        if (soloIdx !== -1 && soloIdx !== i) continue;
+
+        const rect = slot.dom.getBoundingClientRect();
+        const w = Math.max(1, Math.floor(rect.width));
+        const h = Math.max(1, Math.floor(rect.height));
+        const left = Math.floor(rect.left);
+        const bottom = Math.floor(height - rect.bottom);
+
+        const aspect = w / h;
+        camera.aspect = aspect;
+        // Auto-widen vertical FOV slightly on narrow mobile portrait cells so the 50mm coin never clips horizontally!
+        camera.fov = aspect < 0.85 ? Math.min(54, 34 / aspect * 0.85) : 34;
+        camera.updateProjectionMatrix();
+
+        renderer.setViewport(left, bottom, w, h);
+        renderer.setScissor(left, bottom, w, h);
+        renderer.render(slot.scene, camera);
+      }
+    }
+    animate();
+  </script>
+</body>
+</html>
